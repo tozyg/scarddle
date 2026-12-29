@@ -72,6 +72,13 @@ function dev_lock(_board, _cards)
 
 function dev_test_rules()
 {
+    var _default = settings_from_json("").animation_speed;
+    dev_check("missing and malformed settings use defaults", settings_from_json("{}").animation_speed == _default
+        && settings_from_json("{broken").animation_speed == _default && settings_from_json("[]").animation_speed == _default);
+    dev_check("unsupported settings use defaults", settings_from_json("{\"animation_speed\":3}").animation_speed == _default
+        && settings_from_json("{\"animation_speed\":\"2\"}").animation_speed == _default);
+    dev_check("saved settings restore game speed", settings_from_json("{\"animation_speed\":1.5}").animation_speed == 1.5);
+
     var _good = ["kh ks", "3h 3s 3d", "9h 9s 9d 9c", "4h 4s js jd", "js 4h jd 4s", "2h 9h 5h kh 7h",
         "5h 6s 7d 8c 9h", "9h 5h 7d 8c 6s", "ah 2s 3d 4c 5h", "10h js qd kc ah", "10h 10s 10d 2c 2h",
         "2c 10h 10s 2h 10d", "7h 7s 7d 7c 7h", "8h 8h 3h 3h 9h"];
@@ -230,6 +237,16 @@ function dev_test_rules()
     dev_check("a stuck AI swaps again for a promising draw", _choice.discard_card == _player.hand[0]);
 
     dev_check("a sixth card in a line has no slot", !dev_long_line().can_place(5, 0, []));
+
+    // Zoom at the center so cursor anchoring adds no pan of its own.
+    var _camera = new BoardCamera();
+    _camera.goal_x = CELL_W;
+    _camera.zoom_by(1, _camera.middle_x, _camera.middle_y);
+    _camera.update(0, 1 / 60, _board);
+    dev_check("wheel zoom uses interaction time", _camera.zoom > 1 && _camera.world_x == 0);
+    var _zoom = _camera.zoom;
+    _camera.update(1 / 60, 0, _board);
+    dev_check("automatic camera movement uses animation time", _camera.zoom == _zoom && _camera.world_x > 0);
     dev_log($"done rules, failed: {dev_check("finished", true)}");
 }
 

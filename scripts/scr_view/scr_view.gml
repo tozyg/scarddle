@@ -1,12 +1,12 @@
 // Everything about showing the game: card poses, the board camera, seats and drawing helpers.
 
-#macro VIEW_W 1366
-#macro VIEW_H 768
+#macro VIEW_W room_width
+#macro VIEW_H room_height
 #macro CARD_W 56
 #macro CARD_H 80
 #macro CELL_W 60           // one board slot, card plus gap
 #macro CELL_H 84
-#macro HAND_TOP 580        // where the player's hand starts
+#macro HAND_TOP VIEW_H - 140       // where the player's hand starts
 #macro FELT_COLOR #1d4438
 #macro DISCARD_SHADE 0.6  // how much darker discarded cards are
 
@@ -83,6 +83,7 @@ function CardPose() constructor
     duration = 1;
     wait = 0;
     from = undefined;
+    manual_flight = false;
 
     static set = function(_target)
     {
@@ -101,6 +102,14 @@ function CardPose() constructor
         progress = 0;
         duration = _duration;
         wait = _wait;
+        manual_flight = false;
+    }
+
+    /// Direct drops and returns respond at the same speed as the pointer.
+    static slide = function(_duration)
+    {
+        fly(_duration);
+        manual_flight = true;
     }
 
     static is_flying = function()
@@ -116,8 +125,10 @@ function CardPose() constructor
         {
             if (wait > 0)
             {
-                wait -= _dt;
-                return;
+                var _waiting = min(wait, _dt);
+                wait -= _waiting;
+                _dt -= _waiting;
+                if (_dt <= 0) return;
             }
             progress = min(1, progress + _dt / duration);
             var _t = 1 - power(1 - progress, 3);
@@ -151,10 +162,10 @@ function BoardCamera() constructor
 {
     world_x = 0;            // board position shown at the middle of the view
     world_y = 0;
-    zoom = 1;
+    zoom = 2;
     goal_x = 0;
     goal_y = 0;
-    goal_zoom = 1;
+    goal_zoom = 2;
     anchor_x = 0;           // screen point that stays put while zooming
     anchor_y = 0;
 
@@ -203,13 +214,13 @@ function BoardCamera() constructor
         goal_y = _sum_y / _count;
     }
 
-    static update = function(_dt, _board)
+    static update = function(_dt, _input_dt, _board)
     {
         if (abs(zoom - goal_zoom) > 0.001)
         {
             var _wx = (anchor_x - middle_x) / zoom + world_x;
             var _wy = (anchor_y - middle_y) / zoom + world_y;
-            zoom = lerp(zoom, goal_zoom, 1 - power(0.00001, _dt));
+            zoom = lerp(zoom, goal_zoom, 1 - power(0.00001, _input_dt));
             var _shift_x = _wx - (anchor_x - middle_x) / zoom - world_x;
             var _shift_y = _wy - (anchor_y - middle_y) / zoom - world_y;
             world_x += _shift_x;
@@ -239,10 +250,10 @@ function BoardCamera() constructor
 /// Screen spots for each player: the human at the bottom, then to the left around the table.
 function get_seats(_player_count)
 {
-    static _bottom = { angle : 0, fan_x : VIEW_W / 2, fan_y : 672, deck_x : 70, deck_y : 690, deck_angle : 0, discard_x : 192, discard_y : 690, points_x : 308, points_y : 700, flip_x : VIEW_W / 2, flip_y : 510 };
-    static _left = { angle : -90, fan_x : 6, fan_y : 330, deck_x : 16, deck_y : 480, deck_angle : 90, discard_x : 16, discard_y : 180, points_x : 32, points_y : 330, flip_x : 330, flip_y : 340 };
-    static _top = { angle : 180, fan_x : VIEW_W / 2, fan_y : 6, deck_x : VIEW_W / 2 + 160, deck_y : 24, deck_angle : 0, discard_x : VIEW_W / 2 - 160, discard_y : 24, points_x : VIEW_W / 2, points_y : 32, flip_x : VIEW_W / 2, flip_y : 190 };
-    static _right = { angle : 90, fan_x : VIEW_W - 6, fan_y : 330, deck_x : VIEW_W - 16, deck_y : 480, deck_angle : 90, discard_x : VIEW_W - 16, discard_y : 180, points_x : VIEW_W - 32, points_y : 330, flip_x : VIEW_W - 330, flip_y : 340 };
+    static _bottom = { angle : 0, fan_x : VIEW_W / 2, fan_y : VIEW_H - 96, deck_x : 70, deck_y : VIEW_H - 78, deck_angle : 0, discard_x : 192, discard_y : VIEW_H - 78, points_x : VIEW_W/4.5, points_y : VIEW_H - 68, flip_x : VIEW_W / 2, flip_y : VIEW_H/2 + CARD_H * 2 };
+    static _left = { angle : -90, fan_x : 6, fan_y : VIEW_H/2, deck_x : 16, deck_y : VIEW_H/2 + 168, deck_angle : 90, discard_x : 16, discard_y : VIEW_H/2 - 168, points_x : 40, points_y : VIEW_H/2, flip_x : VIEW_W/3, flip_y : VIEW_H/2 };
+    static _top = { angle : 180, fan_x : VIEW_W / 2, fan_y : 6, deck_x : VIEW_W / 2 + 160, deck_y : 24, deck_angle : 0, discard_x : VIEW_W / 2 - 160, discard_y : 24, points_x : VIEW_W / 2, points_y : 48, flip_x : VIEW_W / 2, flip_y : VIEW_H/2 - CARD_H * 2 };
+    static _right = { angle : 90, fan_x : VIEW_W - 6, fan_y : VIEW_H/2, deck_x : VIEW_W - 16, deck_y : VIEW_H/2 + 168, deck_angle : 90, discard_x : VIEW_W - 16, discard_y : VIEW_H/2 - 168, points_x : VIEW_W - 40, points_y : VIEW_H/2, flip_x : VIEW_W/1.5, flip_y : VIEW_H/2 };
 
     if (_player_count == 2) return [_bottom, _top];
     if (_player_count == 3) return [_bottom, _left, _right];
@@ -312,7 +323,6 @@ function draw_pile(_target, _count, _color)
     matrix_set(matrix_world, _world);
 }
 
-/// @param {Real} _shade 0 for full color, 1 for black
 function draw_card(_card, _shade = 0)
 {
     var _pose = _card.pose;
@@ -403,6 +413,7 @@ function set_label_font(_size)
 function draw_label(_text, _px, _py, _size, _color, _alpha = 1)
 {
     _py += set_label_font(_size);
+	_py -= 2 * _size;
     draw_text_transformed_color(_px + _size, _py + _size, _text, _size, _size, 0, c_black, c_black, c_black, c_black, _alpha * 0.5);
     draw_text_transformed_color(_px, _py, _text, _size, _size, 0, _color, _color, _color, _color, _alpha);
 }
@@ -410,7 +421,7 @@ function draw_label(_text, _px, _py, _size, _color, _alpha = 1)
 /// Black text on a rounded plate, kept inside the screen.
 function draw_plate(_text, _px, _py, _size, _color)
 {
-    var _down = set_label_font(_size);
+    var _down = set_label_font(_size) - _size;
     var _width = (string_width(_text) + 6) * _size;
     var _height = 12 * _size;
     _px = clamp(_px, _width / 2 + 6, VIEW_W - _width / 2 - 6);
@@ -421,7 +432,46 @@ function draw_plate(_text, _px, _py, _size, _color)
     draw_text_transformed_color(_px, _py + _down, _text, _size, _size, 0, c_black, c_black, c_black, c_black, 1);
 }
 
+/// Pixel icons for the menu share the same grid as spr_icons.
+function draw_gear(_cx, _cy, _scale, _color)
+{
+    static _rows = [
+        ".....####.....",
+        "..##.####.##..",
+        ".############.",
+        ".############.",
+        "..###....###..",
+        "####......####",
+        "####......####"
+    ];
+    for (var _row = 0; _row < 14; _row++)
+    {
+        var _bits = _rows[min(_row, 13 - _row)];
+        for (var _col = 0; _col < 14; _col++)
+        {
+            if (string_char_at(_bits, _col + 1) != "#") continue;
+            var _px = _cx + (_col - 7) * _scale;
+            var _py = _cy + (_row - 7) * _scale;
+            draw_rectangle_color(_px, _py, _px + _scale, _py + _scale, _color, _color, _color, _color, false);
+        }
+    }
+}
+
+function draw_close(_cx, _cy, _scale, _color)
+{
+    for (var _i = -5; _i <= 5; _i++)
+    {
+        var _px = _cx + _i * _scale;
+        for (var _side = -1; _side <= 1; _side += 2)
+        {
+            var _py = _cy + _i * _side * _scale;
+            draw_rectangle_color(_px - _scale, _py - _scale, _px + _scale, _py + _scale, _color, _color, _color, _color, false);
+        }
+    }
+}
+
 /// A round-cornered icon button.
+/// @param _icon a spr_icons frame, or undefined for a custom draw_icon
 /// @param {Real} _width of the face on screen; buttons are square
 /// @param {Real} _icon_size how many screen pixels one icon pixel takes up
 function Button(_px, _py, _icon, _color, _width = 84, _icon_size = 3) constructor
@@ -458,6 +508,11 @@ function Button(_px, _py, _icon, _color, _width = 84, _icon_size = 3) constructo
         matrix_set(matrix_world, _world);
     }
 
+    static draw_icon = function(_cx, _cy, _scale, _color)
+    {
+        draw_sprite_ext(spr_icons, icon, _cx, _cy, _scale, abs(_scale), 0, _color, 1);
+    }
+
     static draw = function()
     {
         var _grow = 1 + hover * 0.08;
@@ -467,7 +522,7 @@ function Button(_px, _py, _icon, _color, _width = 84, _icon_size = 3) constructo
         if (glow > 0) draw_plate_at(_px, py + 2, _across + 16, c_white, glow * 0.8);
         draw_plate_at(_px, py + 4, _across, merge_color(_face, c_black, 0.5), 1);
         draw_plate_at(_px, py, _across, _face, 1);
-        draw_sprite_ext(spr_icons, icon, _px, py, icon_size * _grow, icon_size * _grow, 0, enabled ? c_white : c_gray, 1);
+        draw_icon(_px, py, icon_size * _grow, enabled ? c_white : c_gray);
     }
 }
 

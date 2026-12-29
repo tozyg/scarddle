@@ -3,6 +3,9 @@
 queue = [];                 // small steps: functions to run, one per frame
 pointer = { px : 683, py : 300, pressed : false, held : false, released : false, right : false, wheel : 0 };
 global.fake_pointer = pointer;
+// Never read or overwrite the player's save during automated input tests.
+global.settings_path = $"shots{global.dev_players}/test_settings.json";
+global.settings.animation_speed = 1;
 
 // 4 times as many frames, each as long for the game as at normal speed
 global.time_scale = 4;
@@ -31,6 +34,42 @@ add_press = function() { add(function() { pointer.pressed = true; pointer.held =
 add_release = function() { add(function() { pointer.held = false; pointer.released = true; }); };
 add_click = function(_px, _py) { add_move(_px, _py); add_wait(2); add_press(); add_release(); add_wait(2); };
 add_right = function(_is_held) { add(function(_data) { pointer.right = _data; }, _is_held); };
+
+add_settings_tests = function()
+{
+    var _gear = obj_menu.settings_button;
+    var _row = obj_menu.settings_rows[0];
+    add_click(_gear.px, _gear.py);
+    add_wait(12);
+    add_shot("settings");
+    add(function() { dev_check("gear opens the settings popup", obj_menu.settings_open && !obj_menu.choosing); });
+    var _steps = [0.5, 0.5, 1, 1.5, 2, 2, 1.5];
+    for (var _i = 0; _i < array_length(_steps); _i++)
+    {
+        var _button = (_i < 2 || _i == 6) ? _row.prev : _row.next;
+        add_click(_button.px, _button.py);
+        add(function(_expected)
+        {
+            dev_check($"speed {_expected} applied and saved", animation_seconds(1) == _expected
+                && interaction_seconds(1) == max(0.01, INTERACTION_SPEED)
+                && file_exists(global.settings_path) && load_settings(global.settings_path).animation_speed == _expected);
+        }, _steps[_i]);
+        if (_i == 0 || _i == 4 || _i == 6) add_shot($"settings_{_i}");
+    }
+    // Click the Play button behind the popup. Only the popup should react.
+    add_click(obj_menu.play_button.px, obj_menu.play_button.py);
+    add(function()
+    {
+        dev_check("dismissal does not click through", !obj_menu.settings_open && !obj_menu.choosing);
+        global.settings = load_settings(global.settings_path);
+        dev_check("saved speed survives reload", animation_seconds(1) == 1.5);
+    });
+    add_click(_gear.px, _gear.py);
+    add_click(_row.prev.px, _row.prev.py);
+    add_click(obj_menu.close_button.px, obj_menu.close_button.py);
+    add(function() { dev_check("close button returns to menu", !obj_menu.settings_open && animation_seconds(1) == 1); });
+};
+
 /// Points at the visible part of a hand card.
 add_point_at = function(_card)
 {
@@ -280,8 +319,11 @@ add_control_tests = function()
     add(function() { dev_check("the card lands in the gap", obj_game.human.hand[4] == first_card); });
 
     // Selecting cards to discard
-    add_click(obj_game.discard_button.px, obj_game.discard_button.py);
+    // Check on the first frame after the press, before a fast bounce fades.
+    add_move(obj_game.discard_button.px, obj_game.discard_button.py);
+    add_press();
     add(function() { dev_check("the gray discard button points at the cards", obj_game.human.hand[0].pose.pop > 0 && obj_game.phase == PHASE.HUMAN); });
+    add_release();
     add(function()
     {
         dev_check("nothing is selected at first", array_length(obj_game.selected) == 0 && !obj_game.discard_button.enabled);

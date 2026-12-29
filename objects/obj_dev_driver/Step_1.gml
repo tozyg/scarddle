@@ -22,6 +22,7 @@ if (room == rm_menu)
     {
         add_wait(20);
         add_shot("menu");
+        add_settings_tests();
         add_click(obj_menu.play_button.px, obj_menu.play_button.py);
         add_move(obj_menu.get_choice_x(global.dev_players - 2), 530);
         add_wait(20);

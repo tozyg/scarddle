@@ -1,3 +1,5 @@
+
+
 // Runs a match on screen: input, pacing and animation. The rules live in scr_rules and scr_match.
 
 /// What the match is waiting for
@@ -9,6 +11,8 @@ seats = get_seats(match.player_count);
 board_camera = new BoardCamera();
 phase = PHASE.INTRO;
 elapsed = 0;
+board_camera.goal_y = -CARD_H*1.5;
+board_camera.world_y = board_camera.goal_y;
 
 events = [];                // delayed calls: { time, run, data }
 search = undefined;         // legal plays for the player whose turn it is
@@ -49,11 +53,11 @@ tally = undefined;          // points being counted up on the board
 skip_signs = array_create(match.player_count, 0);
 
 // The two sort buttons are stacked to be exactly as tall as the big ones beside them
-rank_button = new Button(1140, 677, ICON.RANK, #4d7fc4, 38, 2);
-suit_button = new Button(1140, 723, ICON.SUIT, #4d7fc4, 38, 2);
-play_button = new Button(1212, 700, ICON.CHECK, #3fae6a);
-pass_button = new Button(1306, 700, ICON.SKIP, #c2683f);
-discard_button = new Button(seats[0].deck_x, 544, ICON.DISCARD, #d8404a, 72);
+rank_button = new Button(VIEW_W - 226, VIEW_H - 91, ICON.RANK, #4d7fc4, 38, 2);
+suit_button = new Button(VIEW_W - 226, VIEW_H - 45, ICON.SUIT, #4d7fc4, 38, 2);
+play_button = new Button(VIEW_W - 154, VIEW_H - 68, ICON.CHECK, #3fae6a);
+pass_button = new Button(VIEW_W - 60,  VIEW_H - 68, ICON.SKIP, #c2683f);
+discard_button = new Button(seats[0].deck_x, VIEW_H - 224, ICON.DISCARD, #d8404a, 72);
 discard_button.off_color = #59605d;
 table_buttons = [rank_button, suit_button, discard_button, play_button, pass_button];
 again_button = new Button(VIEW_W / 2 - 70, 660, ICON.AGAIN, #3fae6a, 96, 4);
@@ -350,7 +354,7 @@ sweep_cards = function(_from_x, _from_y, _to_x, _to_y)
             var _card = pending[_j];
             if (!_card.pose.contains(lerp(_from_x, _to_x, _t), lerp(_from_y, _to_y, _t))) continue;
             unplace(_card);
-            _card.pose.fly(0.3);
+            _card.pose.slide(0.3);
         }
     }
 };
@@ -461,7 +465,7 @@ end_drag = function(_px, _py)
         match.board.put(_card, _slot.col, _slot.row);
         array_push(pending, _card);
         if (array_contains(selected, _card)) toggle_selected(_card);
-        _card.pose.fly(0.12);
+        _card.pose.slide(0.12);
         judge_pending();
     }
     else
@@ -478,7 +482,7 @@ end_drag = function(_px, _py)
             human.remove_from_hand(_card);
             array_insert(human.hand, _at, _card);
         }
-        if (!drag_is_click) _card.pose.fly(0.22);
+        if (!drag_is_click) _card.pose.slide(0.22);
     }
     drag_card = undefined;
     hand_top = HAND_TOP;
@@ -516,7 +520,6 @@ press_discard = function()
 {
     var _cards = selected;
     selected = [];
-    unplace_all();
     do_discard(_cards);
 };
 

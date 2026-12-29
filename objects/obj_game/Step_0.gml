@@ -1,4 +1,7 @@
-var _dt = min(delta_time / 1000000, 0.05) * global.time_scale;
+// The test driver accelerates both clocks. In normal play global.time_scale is 1.
+var _frame_dt = min(delta_time / 1000000, 0.05) * global.time_scale;
+var _dt = animation_seconds(_frame_dt);
+var _input_dt = interaction_seconds(_frame_dt);
 var _pointer = read_pointer();
 elapsed += _dt;
 
@@ -60,8 +63,8 @@ if (phase == PHASE.OVER)
 {
     if (over_time >= 0)
     {
-        if (again_button.update(_pointer, _dt)) room_restart();
-        if (home_button.update(_pointer, _dt)) room_goto(rm_menu);
+        if (again_button.update(_pointer, _input_dt)) room_restart();
+        if (home_button.update(_pointer, _input_dt)) room_goto(rm_menu);
         _taken = true;
     }
 }
@@ -72,7 +75,7 @@ else
         var _clicked = undefined;
         for (var _i = 0; _i < array_length(table_buttons); _i++)
         {
-            if (table_buttons[_i].update(_pointer, _dt)) _clicked = table_buttons[_i];
+            if (table_buttons[_i].update(_pointer, _input_dt)) _clicked = table_buttons[_i];
         }
         if (_clicked == play_button) press_play();
         else if (_clicked == pass_button) press_pass();
@@ -147,7 +150,7 @@ last_px = _pointer.px;
 last_py = _pointer.py;
 
 if (_pointer.wheel != 0) board_camera.zoom_by(_pointer.wheel, _pointer.px, _pointer.py);
-board_camera.update(_dt, match.board);
+board_camera.update(_dt, _input_dt, match.board);
 
 // Move every card toward where it belongs
 for (var _i = 0; _i < array_length(flipped); _i++)
@@ -175,7 +178,7 @@ for (var _i = 0; _i < match.player_count; _i++)
         var _card = _hand[_j];
         if (_card == drag_card && !drag_is_click)
         {
-            _card.pose.follow({ cx : _pointer.px, cy : _pointer.py, angle : 0, size : max(1, board_camera.zoom) * 1.1, reveal : 1 }, _dt * 2, false);
+            _card.pose.follow({ cx : _pointer.px, cy : _pointer.py, angle : 0, size : max(1, board_camera.zoom) * 1.1, reveal : 1 }, _input_dt * 2, false);
             continue;
         }
         if (_i == 0 && _at == drag_at && !drag_is_click) _at++;
@@ -189,7 +192,9 @@ for (var _i = 0; _i < match.player_count; _i++)
             _target.cy -= 14;
             _target.angle = 0;
         }
-        _card.pose.follow(_target, _dt, false);
+        // Dealing and collecting use the match clock, even for the human hand.
+        var _by_hand = _i == 0 && (_card.pose.manual_flight || !_card.pose.is_flying());
+        _card.pose.follow(_target, _by_hand ? _input_dt : _dt, false);
         _card.pose.lift = max(0, _rest_y - _card.pose.cy);
         _at++;
     }
@@ -212,7 +217,7 @@ for (var _i = 0; _i < 2; _i++)
         _card.pose.follow({
             cx : board_camera.to_screen_x(_card.col), cy : board_camera.to_screen_y(_card.row),
             angle : 0, size : board_camera.zoom, reveal : 1
-        }, _dt, true);
+        }, _card.pose.manual_flight && _card.pose.is_flying() ? _input_dt : _dt, true);
     }
 }
 

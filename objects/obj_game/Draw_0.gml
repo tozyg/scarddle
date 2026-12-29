@@ -60,10 +60,6 @@ if (drag_card != undefined)
     }
 }
 
-draw_set_alpha(0.35);
-draw_rectangle_color(-40, 650, VIEW_W + 40, VIEW_H + 40, c_black, c_black, c_black, c_black, false);
-draw_set_alpha(1);
-
 _shadows.draw();
 
 var _placed = match.board.placed;
@@ -93,7 +89,9 @@ if (wrong_time > 0)
         draw_sprite_ext(spr_card_mask, 0, _pose.cx, _pose.cy, _pose.size, _pose.size, _pose.angle, #ff3040, wrong_time * 0.6);
     }
 }
-
+draw_set_alpha(0.35);
+draw_rectangle_color(-40, VIEW_H - 140, VIEW_W + 40, VIEW_H + 40, c_black, c_black, c_black, c_black, false);
+draw_set_alpha(1);
 // ---------------------------------------------------------------- table
 
 for (var _i = 0; _i < match.player_count; _i++)
