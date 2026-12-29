@@ -12,6 +12,7 @@ elapsed = 0;
 
 events = [];                // delayed calls: { time, run, data }
 search = undefined;         // legal plays for the player whose turn it is
+ai_decision = undefined;
 think_time = 0;
 active_player = -1;         // whose hand glows
 flipped = [];               // cards turned over to see who starts: { card, round, home, lost }
@@ -177,9 +178,16 @@ begin_turn = function(_data = undefined)
         after(0.8, function() { over_time = elapsed; });
         return;
     }
+    resume_turn();
+};
+
+/// A swap changes the available plays, even though the same player is still up.
+resume_turn = function(_data = undefined)
+{
     var _player = match.current();
     active_player = _player.index;
     search = new MoveSearch(match.board, _player.hand);
+    ai_decision = undefined;
     think_time = 0;
     phase = (_player.is_human && array_length(_player.hand) > 0) ? PHASE.HUMAN : PHASE.AI;
     refresh_open_slots();
@@ -194,7 +202,7 @@ do_pass = function()
     after(0.9, match.needs_redeal ? collect_hands : begin_turn);
 };
 
-/// Swaps cards from the current player's hand for new ones, which ends their turn.
+/// Keep the active hand lit while the replacements arrive.
 do_discard = function(_cards)
 {
     var _player = match.turn;
@@ -207,7 +215,7 @@ do_discard = function(_cards)
     var _time = 0.6 + array_length(_cards) * 0.08;
     var _drawn = match.discard(_cards);
     animate_draw(_player, _drawn, _time);
-    after(_time + array_length(_drawn) * 0.1 + 0.3, begin_turn);
+    after(_time + array_length(_drawn) * 0.1 + 0.3, resume_turn);
 };
 
 /// Nobody can play: every hand goes back to its deck, and new ones are dealt.
@@ -503,7 +511,7 @@ press_play = function()
     resolve_play(_cards);
 };
 
-/// Swaps the selected cards and ends the turn. Unplayed cards on the board come back first.
+/// Return unplayed cards before swapping the selection.
 press_discard = function()
 {
     var _cards = selected;

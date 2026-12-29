@@ -55,6 +55,7 @@ function Match(_player_count) constructor
     board = new Board(_player_count);
     players = [];
     turn = 0;
+    swapped_this_turn = false;
     is_over = false;
     needs_redeal = false;       // everyone is stuck: call redeal() before the next turn
     passes_in_a_row = 0;
@@ -157,10 +158,16 @@ function Match(_player_count) constructor
         return _drawn;
     }
 
-    /// Swaps hand cards for new ones instead of playing. Returns the cards drawn.
+    /// A swap spends deck cards, not the turn. Only a play or pass advances it.
     static discard = function(_cards)
     {
         var _player = current();
+        var _count = array_length(_cards);
+        if (_count == 0 || _count > _player.get_discard_limit()) return [];
+        for (var _i = 0; _i < _count; _i++)
+        {
+            if (!array_contains(_player.hand, _cards[_i]) || array_get_index(_cards, _cards[_i]) != _i) return [];
+        }
         for (var _i = 0; _i < array_length(_cards); _i++)
         {
             _player.remove_from_hand(_cards[_i]);
@@ -168,9 +175,8 @@ function Match(_player_count) constructor
         }
         passes_in_a_row = 0;
         stuck_in_a_row = 0;
-        var _drawn = _player.draw_up();
-        advance();
-        return _drawn;
+        swapped_this_turn = true;
+        return _player.draw_up();
     }
 
     /// @param {Bool} _stuck whether the player had no legal play
@@ -189,6 +195,7 @@ function Match(_player_count) constructor
 
     static advance = function()
     {
+        swapped_this_turn = false;
         turn = (turn + 1) mod player_count;
         var _cards_left = 0;
         for (var _i = 0; _i < player_count; _i++) _cards_left += array_length(players[_i].hand);

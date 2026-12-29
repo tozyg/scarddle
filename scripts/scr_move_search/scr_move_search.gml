@@ -1,6 +1,7 @@
 // Finds every legal play for a hand. Used by the AI, and to know when a player is stuck.
 
-#macro AI_MIN_QUALITY 0.6  // the AI picks at random among plays worth at least this share of the best
+#macro AI_DRAW_SAMPLES 8
+#macro AI_CARD_COST 20   // approximate future points lost by throwing away one card
 
 /// The work is split up so a turn never freezes the game: call step() each frame until it returns true.
 /// Cards still being placed this turn are ignored, so the player can move them during a search.
@@ -84,14 +85,14 @@ function MoveSearch(_board, _hand) constructor
 
     static choose_move = function()
     {
-        var _best = 0;
-        for (var _i = 0; _i < array_length(moves); _i++) _best = max(_best, moves[_i].points);
-        var _good = [];
+        var _best = undefined;
         for (var _i = 0; _i < array_length(moves); _i++)
         {
-            if (moves[_i].points >= _best * AI_MIN_QUALITY) array_push(_good, moves[_i]);
+            var _move = moves[_i];
+            if (_best == undefined || _move.points > _best.points
+                || (_move.points == _best.points && array_length(_move.cards) < array_length(_best.cards))) _best = _move;
         }
-        return _good[irandom(array_length(_good) - 1)];
+        return _best;
     }
 
     /// Tries every stretch of 2 to 5 slots, across and down, that covers the anchor.
@@ -247,16 +248,16 @@ function MoveSearch(_board, _hand) constructor
     }
 }
 
-/// Which cards an AI that has nothing to play should swap for new ones.
-/// Cards that work together stay, and so do high ones, which are worth more when played.
-/// Discarding instead of a weak play was tested too, but it showed no clear gain.
-/// @param {Real} _limit most cards that may be discarded
-function choose_discards(_hand, _limit)
+/// Keep a guaranteed play, pairs, near flushes and high cards. Swap one card at a
+/// time so a useful draw can be played immediately without spending another card.
+function choose_discard(_hand, _move)
 {
-    var _rated = [];
+    var _pick = undefined;
+    var _lowest = infinity;
     for (var _i = 0; _i < array_length(_hand); _i++)
     {
         var _card = _hand[_i];
+        if (_move != undefined && array_contains(_move.cards, _card)) continue;
         var _same_rank = 0;
         var _same_suit = 0;
         for (var _j = 0; _j < array_length(_hand); _j++)
@@ -265,14 +266,75 @@ function choose_discards(_hand, _limit)
             _same_suit += _hand[_j].suit == _card.suit;
         }
         var _worth = _card.rank / 14 + (_same_rank - 1) * 2 + (_same_suit >= 4);
-        array_push(_rated, { card : _card, worth : _worth });
+        if (_worth < _lowest)
+        {
+            _pick = _card;
+            _lowest = _worth;
+        }
     }
-    array_sort(_rated, function(_a, _b) { return sign(_a.worth - _b.worth); });
+    return _pick;
+}
 
-    var _cards = [];
-    for (var _i = 0; _i < min(_limit, array_length(_rated)); _i++)
+/// Given a finished search, decide whether one swap is worth more than playing now.
+/// Use the same time-sliced legal move search for hypothetical hands as for real ones.
+function AiDecision(_search, _player, _swapped = false) constructor
+{
+    move = _search.choose_move();
+    discard_card = undefined;
+    trials = 0;
+    trial = undefined;
+    gain = 0;
+    var _remaining = array_length(_player.deck);
+    if (_player.get_discard_limit() > 0)
     {
-        if (_i == 0 || _rated[_i].worth < 1) array_push(_cards, _rated[_i].card);
+        // Try to get unstuck once. After a miss, consider waiting for the board
+        // to change instead of repeatedly spending cards on a poor draw.
+        if (move == undefined && !_swapped) discard_card = choose_discard(_search.hand, move);
+        else if (move == undefined || move.points < min(2, array_length(move.cards)) * AI_CARD_COST)
+        {
+            candidate = choose_discard(_search.hand, move);
+            board = _search.board;
+            kept = array_concat(_search.hand, []);
+            array_delete(kept, array_get_index(kept, candidate), 1);
+            // Sample across ranks, independent of the actual draw order. Try every
+            // possible draw once the deck is small, and value the last refills more.
+            pool = array_concat(_player.deck, []);
+            array_sort(pool, function(_a, _b) { return (_a.rank - _b.rank) * 4 + _a.suit - _b.suit; });
+            trials = min(AI_DRAW_SAMPLES, _remaining);
+            cost = AI_CARD_COST * (1 + 1 / _remaining);
+            index = 0;
+        }
     }
-    return _cards;
+
+    static step = function(_budget)
+    {
+        if (trials == 0) return true;
+        var _stop = get_timer() + _budget;
+        while (index < trials)
+        {
+            if (trial == undefined)
+            {
+                var _at = floor((index + 0.5) * array_length(pool) / trials);
+                trial = new MoveSearch(board, array_concat(kept, [pool[_at]]));
+            }
+            if (!trial.step(_stop - get_timer())) return false;
+            var _upgrade = trial.choose_move();
+            if (move == undefined)
+            {
+                if (_upgrade != undefined) gain += _upgrade.points;
+            }
+            else
+            {
+                // A larger play also spends more of the deck. Discount the extra
+                // cards, but less than a discard because they score on this turn.
+                var _extra = array_length(_upgrade.cards) - array_length(move.cards);
+                gain += max(0, _upgrade.points - move.points - _extra * AI_CARD_COST * 0.5);
+            }
+            trial = undefined;
+            index++;
+            if (get_timer() >= _stop) return false;
+        }
+        if (gain > cost * trials) discard_card = candidate;
+        return true;
+    }
 }

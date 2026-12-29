@@ -171,28 +171,63 @@ function dev_test_rules()
     _match.pass(false);
     dev_check("double pass ends the match once decks are empty", _match.is_over);
 
-    // Discarding swaps cards and ends the turn
+    // Discard repeatedly, including replacements, then spend the turn normally.
     _match = new Match(2);
-    _match.deal(0);
+    _match.deal(1);
+    _match.pass(true);
     var _player = _match.players[0];
     var _swapped = array_concat(_player.hand, []);
     array_resize(_swapped, 3);
     var _new = _match.discard(_swapped);
-    dev_check("discarding swaps cards and ends the turn", array_length(_new) == 3 && array_length(_player.discards) == 3
-        && array_length(_player.deck) == 52 - HAND_SIZE - 3 && _match.turn == 1 && dev_audit(_match) == "");
+    dev_check("discarding swaps cards and keeps the turn", array_length(_new) == 3 && array_length(_player.discards) == 3
+        && array_length(_player.deck) == 52 - HAND_SIZE - 3 && _match.turn == 0 && dev_audit(_match) == "");
+    dev_check("a swap breaks a pass streak", _match.stuck_in_a_row == 0 && _match.passes_in_a_row == 0);
+    _match.discard(_new);
+    dev_check("replacement cards can be swapped again", _match.turn == 0 && _match.swapped_this_turn && _player.points == 0
+        && array_length(_player.discards) == 6 && dev_audit(_match) == "");
+    dev_check("duplicates and unavailable cards cannot be swapped", array_length(_match.discard([_player.hand[0], _player.hand[0]])) == 0
+        && array_length(_match.discard(_new)) == 0 && dev_audit(_match) == "");
     _match.pass(true);
-    dev_check("a discard breaks a row of stuck players", !_match.needs_redeal && _match.stuck_in_a_row == 1);
+    dev_check("passing after swaps advances once", _match.turn == 1 && !_match.swapped_this_turn && !_match.needs_redeal && _match.stuck_in_a_row == 1);
     dev_check("up to 5 cards can be discarded", _player.get_discard_limit() == 5);
     while (array_length(_player.deck) > 2) array_push(_player.discards, array_pop(_player.deck));
     dev_check("never more discards than cards to draw", _player.get_discard_limit() == 2);
     _match.redeal();
     dev_check("a redeal leaves discards out of play", array_get_index(_player.discards, _swapped[0]) >= 0 && dev_audit(_match) == "");
+    _match.pass(false);
+    dev_check("cannot swap more than the deck can replace", array_length(_match.discard([_player.hand[0], _player.hand[1], _player.hand[2]])) == 0);
+    _match.discard([_player.hand[0], _player.hand[1]]);
+    dev_check("last draw keeps a full playable hand", _match.turn == 0 && !_match.is_over && array_length(_player.hand) == HAND_SIZE
+        && _player.get_discard_limit() == 0 && array_length(_match.discard([_player.hand[0]])) == 0 && dev_audit(_match) == "");
+
+    _board = new Board(2);
+    _player.hand = dev_hand("2h 2s 3c 10d jd qd kd");
+    _player.deck = dev_hand("9s ad 9d ac");
+    var _search = new MoveSearch(_board, _player.hand).finish();
+    var _choice = new AiDecision(_search, _player);
+    while (!_choice.step(1)) {}
+    dev_check("AI protects the pair and draws for a much larger play", _choice.discard_card == _player.hand[2] && _choice.move.points == 4);
+    _player.deck = dev_hand("4s 5d 6h 7c");
+    _choice = new AiDecision(_search, _player);
+    while (!_choice.step(100000)) {}
+    dev_check("AI keeps a weak play when a swap will not improve it", _choice.discard_card == undefined);
+    _player.hand = dev_hand("kh ks 2d 3c 4h 9s 7d");
+    dev_check("the AI keeps its pairs when stuck", choose_discard(_player.hand, undefined) == _player.hand[2]);
     _player.deck = [];
-    dev_check("no discards without a deck", _player.get_discard_limit() == 0 && array_length(choose_discards(_player.hand, 0)) == 0);
-    var _picked = choose_discards(dev_hand("kh ks 2d 3c 4h 9s 7d"), 5);
-    var _keeps_pair = array_length(_picked) > 0;
-    for (var _i = 0; _i < array_length(_picked); _i++) if (_picked[_i].rank == 13) _keeps_pair = false;
-    dev_check("the AI keeps its pairs", _keeps_pair);
+    _choice = new AiDecision(new MoveSearch(_board, _player.hand).finish(), _player);
+    dev_check("AI plays from its hand with an empty deck", _choice.step(1) && _choice.discard_card == undefined && _choice.move.points == 26);
+    _player.hand = dev_hand("2h 4c 7s 10d jd qd kd");
+    _search = new MoveSearch(_board, _player.hand).finish();
+    _player.deck = dev_hand("3c 5h 6c 8s");
+    _choice = new AiDecision(_search, _player);
+    dev_check("a stuck AI tries a swap", _choice.step(1) && _choice.move == undefined && _choice.discard_card == _player.hand[0]);
+    _choice = new AiDecision(_search, _player, true);
+    while (!_choice.step(100000)) {}
+    dev_check("a stuck AI can pass instead of burning through its deck", _choice.move == undefined && _choice.discard_card == undefined);
+    _player.deck = dev_hand("9s ad 9d ac");
+    _choice = new AiDecision(_search, _player, true);
+    while (!_choice.step(100000)) {}
+    dev_check("a stuck AI swaps again for a promising draw", _choice.discard_card == _player.hand[0]);
 
     dev_check("a sixth card in a line has no slot", !dev_long_line().can_place(5, 0, []));
     dev_log($"done rules, failed: {dev_check("finished", true)}");
@@ -233,6 +268,9 @@ function dev_audit(_match)
 
 function dev_test_sim(_players)
 {
+    // For paired runs use the same seed with "baseline" and "challenger".
+    // Baseline always plays if possible, otherwise swaps one card until it can.
+    var _compare = environment_get_variable("SCARDDLE_COMPARE");
     var _start = current_time;
     var _budget = 30000;
     var _games = 0;
@@ -243,6 +281,7 @@ function dev_test_sim(_players)
         var _turns = 0;
         var _passes = 0;
         var _discards = 0;
+        var _optional = 0;
         var _redeals = 0;
         var _slowest = 0;
         var _best_play = 0;
@@ -250,18 +289,27 @@ function dev_test_sim(_players)
         while (!_match.is_over && _turns < 1000 && _problem == "")
         {
             var _time = get_timer();
-            var _search = new MoveSearch(_match.board, _match.current().hand).finish();
+            var _player = _match.current();
+            var _search = new MoveSearch(_match.board, _player.hand).finish();
+            var _baseline = _compare == "baseline" || (_compare == "challenger" && _player.index != 0);
+            var _choice = new AiDecision(_search, _player, !_baseline && _match.swapped_this_turn);
+            if (!_baseline)
+            {
+                while (!_choice.step(1000000)) {}
+            }
             _slowest = max(_slowest, get_timer() - _time);
+            if (_choice.discard_card != undefined)
+            {
+                _discards++;
+                if (_search.has_moves()) _optional++;
+                var _drawn = _match.discard([_choice.discard_card]);
+                _problem = dev_audit(_match);
+                if (_match.current() != _player || array_length(_drawn) != 1) _problem = "bad swap";
+                continue;
+            }
             _turns++;
             if (!_search.has_moves())
             {
-                if (_match.current().get_discard_limit() > 0)
-                {
-                    _discards++;
-                    _match.discard(choose_discards(_match.current().hand, _match.current().get_discard_limit()));
-                    _problem = dev_audit(_match);
-                    continue;
-                }
                 _passes++;
                 _match.pass(true);
                 if (_match.needs_redeal)
@@ -273,8 +321,11 @@ function dev_test_sim(_players)
                 }
                 continue;
             }
-            var _move = _search.choose_move();
-            var _player = _match.current();
+            var _move = _choice.move;
+            for (var _i = 0; _i < array_length(_search.moves); _i++)
+            {
+                if (_search.moves[_i].points > _move.points) _problem = "AI passed up a higher score";
+            }
             for (var _i = 0; _i < array_length(_move.cards); _i++)
             {
                 _player.remove_from_hand(_move.cards[_i]);
@@ -287,12 +338,13 @@ function dev_test_sim(_players)
             _match.commit(_move.cards, _result);
             if (_problem == "") _problem = dev_audit(_match);
         }
+        if (!_match.is_over && _problem == "") _problem = "turn limit reached";
         _games++;
         var _points = array_map(_match.players, function(_player) { return _player.points; });
         var _left = array_map(_match.players, function(_player) { return array_length(_player.deck) + array_length(_player.hand); });
         var _thrown = array_map(_match.players, function(_player) { return array_length(_player.discards); });
         var _board = _match.board;
-        dev_log($"game {_games} players {_players} turns {_turns} passes {_passes} discards {_discards} redeals {_redeals} placed {array_length(_board.placed)} left {_left} thrown {_thrown} points {_points} best {_best_play} size {_board.max_col - _board.min_col + 1}x{_board.max_row - _board.min_row + 1} slowest_ms {_slowest div 1000} {_problem == "" ? "ok" : "FAIL " + _problem}");
+        dev_log($"game {_games} players {_players} turns {_turns} passes {_passes} discards {_discards} optional {_optional} redeals {_redeals} placed {array_length(_board.placed)} left {_left} thrown {_thrown} points {_points} best {_best_play} size {_board.max_col - _board.min_col + 1}x{_board.max_row - _board.min_row + 1} slowest_ms {_slowest div 1000} {_problem == "" ? "ok" : "FAIL " + _problem}");
     }
     dev_log($"done sim, games {_games}, seconds {(current_time - _start) div 1000}");
 }

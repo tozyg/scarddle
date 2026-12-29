@@ -86,16 +86,11 @@ if (_game.phase != PHASE.HUMAN)
     {
         stuck_ai = _game.match.turn;
         _game.search.finish().moves = [];
-        add_wait(45);
+        _game.ai_decision = undefined;
+        add(wait_for_ai_discard);
         add_shot("ai_discard_fly");
-        add_wait(60);
+        add(wait_for_swap, { seat : stuck_ai, search : _game.search, before : array_length(_game.match.current().discards) });
         add_shot("ai_discard_pile");
-        add(function()
-        {
-            var _player = obj_game.match.players[stuck_ai];
-            dev_check("a stuck AI discards", array_length(_player.discards) > 0 && array_length(_player.hand) == HAND_SIZE
-                && obj_game.skip_signs[stuck_ai] == 0);
-        });
     }
     exit;
 }

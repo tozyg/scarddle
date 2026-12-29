@@ -26,10 +26,14 @@ while (true)
 if (phase == PHASE.AI)
 {
     think_time += _dt;
-    if (search.step(6000) && think_time > 0.6)
+    if (ai_decision == undefined)
     {
-        if (search.has_moves()) play_move(search.choose_move());
-        else if (match.current().get_discard_limit() > 0) do_discard(choose_discards(match.current().hand, match.current().get_discard_limit()));
+        if (search.step(6000)) ai_decision = new AiDecision(search, match.current(), match.swapped_this_turn);
+    }
+    else if (ai_decision.step(6000) && think_time > 0.6)
+    {
+        if (ai_decision.discard_card != undefined) do_discard([ai_decision.discard_card]);
+        else if (ai_decision.move != undefined) play_move(ai_decision.move);
         else do_pass();
     }
 }

@@ -359,7 +359,31 @@ add_control_tests = function()
     });
 };
 
-/// Puts one card on the board, then discards three others, which returns it and ends the turn.
+wait_for_ai_discard = function(_data)
+{
+    if (obj_game.phase == PHASE.AI) add_front(wait_for_ai_discard, _data);
+};
+
+/// Wait through the swap animation without assuming a particular frame rate.
+wait_for_swap = function(_data)
+{
+    if (obj_game.phase == PHASE.BUSY)
+    {
+        add_front(wait_for_swap, _data);
+        return;
+    }
+    dev_check("same player resumes with a fresh search", obj_game.match.turn == _data.seat
+        && obj_game.active_player == _data.seat && obj_game.search != _data.search
+        && array_equals(obj_game.search.hand, obj_game.match.current().hand));
+    if (_data.seat != 0)
+    {
+        var _player = obj_game.match.players[_data.seat];
+        dev_check("a stuck AI swaps once and refills before deciding again", array_length(_player.discards) == _data.before + 1
+            && array_length(_player.hand) == HAND_SIZE && obj_game.skip_signs[_data.seat] == 0);
+    }
+};
+
+/// Swap twice, then play or pass on the same turn.
 add_discard = function()
 {
     var _hand = obj_game.human.hand;
@@ -372,7 +396,12 @@ add_discard = function()
     add_wait(12);
     add(function() { dev_check("a card waits on the board", array_length(obj_game.pending) == 1); });
     for (var _i = 0; _i < 3; _i++) add_card_click(_hand[_i]);
-    add(function() { thrown = array_concat(obj_game.selected, []); dev_check("three cards selected", array_length(thrown) == 3); });
+    add(function()
+    {
+        thrown = array_concat(obj_game.selected, []);
+        deck_before = array_length(obj_game.human.deck);
+        dev_check("three cards selected", array_length(thrown) == 3);
+    });
     add_move(obj_game.discard_button.px, obj_game.discard_button.py);
     add_wait(20);
     add(function() { dev_check("the discard button is ready", obj_game.discard_button.enabled && obj_game.discard_button.hover > 0.9); });
@@ -382,7 +411,7 @@ add_discard = function()
     add(function()
     {
         var _player = obj_game.human;
-        dev_check("discarding swaps the cards and ends the turn", array_length(obj_game.selected) == 0 && obj_game.match.turn != 0
+        dev_check("discarding swaps the cards and keeps the turn", array_length(obj_game.selected) == 0 && obj_game.match.turn == 0
             && array_equals(_player.discards, thrown) && array_length(_player.hand) == HAND_SIZE && dev_audit(obj_game.match) == "");
         dev_check("the card on the board came back", array_length(obj_game.pending) == 0 && array_contains(_player.hand, returning));
     });
@@ -390,10 +419,24 @@ add_discard = function()
     add_shot("discard_draw");
     add_wait(30);
     add_shot("discard_pile");
+    add(wait_for_swap, { seat : 0, search : obj_game.search });
     add(function()
     {
         var _camera = obj_game.board_camera;
         var _seat = obj_game.seats[0];
         dev_check("the discard pile covers slots", obj_game.is_slot_covered({ col : round(_camera.to_col(_seat.discard_x)), row : round(_camera.to_row(_seat.discard_y)) }));
+        add_card_click(array_last(obj_game.human.hand));
+        add_click(obj_game.discard_button.px, obj_game.discard_button.py);
+        add(wait_for_swap, { seat : 0, search : obj_game.search });
+        add(function()
+        {
+            dev_check("two swaps cost four cards and no turn", obj_game.phase == PHASE.HUMAN
+                && array_length(obj_game.human.discards) == 4 && array_length(obj_game.human.deck) == deck_before - 4
+                && dev_audit(obj_game.match) == "");
+            add_shot("discard_again");
+            if (obj_game.search.finish().has_moves()) add_best_move();
+            else add_click(obj_game.pass_button.px, obj_game.pass_button.py);
+            add(function() { dev_check("play or pass after swapping advances once", obj_game.match.turn == 1); });
+        });
     });
 };
